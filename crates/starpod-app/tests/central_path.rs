@@ -1476,6 +1476,46 @@ async fn running_with_engine_managed(dir: &TempDir, engine: &FakeEngine) -> AppS
 }
 
 #[tokio::test]
+async fn a_reload_reasserts_the_edited_rules_not_the_previous_ones() {
+    let dir = TempDir::new().unwrap();
+    let engine = FakeEngine::default();
+    let mut service = running_with_engine_managed(&dir, &engine).await;
+    let id = service.user_state().rules[0].id.clone();
+    let edited = "DOMAIN,edited.example,DIRECT";
+    // Script the live list returned by the engine after each reload.
+    engine.set_live_rules(&[SUB_RULE, edited, TAIL]);
+    service.update_rule(&id, rule(edited), true).await.unwrap();
+    assert_eq!(engine.rules().await.unwrap(), [edited, SUB_RULE, TAIL]);
+    engine.set_live_rules(&[SUB_RULE, TAIL]);
+    service.update_rule(&id, rule(edited), false).await.unwrap();
+    assert_eq!(engine.rules().await.unwrap(), [SUB_RULE, TAIL]);
+    service.update_rule(&id, rule(edited), true).await.unwrap();
+    engine.set_live_rules(&[SUB_RULE, TAIL]);
+    service.delete_rule(&id).await.unwrap();
+    assert_eq!(engine.rules().await.unwrap(), [SUB_RULE, TAIL]);
+}
+
+#[tokio::test]
+async fn an_inactive_engine_profile_neither_requires_secrets_nor_reorders_rules() {
+    let dir = TempDir::new().unwrap();
+    let engine = FakeEngine::default();
+    let mut service = running_with_engine_managed(&dir, &engine).await;
+    engine.set_live_rules(&[SUB_RULE, TAIL]);
+    add_local(&mut service, LOCAL_ONE).await;
+    service.check_engine_subscriptions().await;
+    assert!(engine.replace_calls().is_empty());
+    service.disconnect().await.unwrap();
+    drop(service);
+
+    // Reopen the persisted profiles with a fresh, empty secret store.
+    let provider = Arc::new(StaticSubscriptionProvider::new(Vec::new()));
+    let mut reopened = build_service(&dir, &engine, provider);
+    reopened.load().await.unwrap();
+    reopened.connect().await.unwrap();
+    assert!(last_config(&engine.calls()).subscriptions.is_empty());
+}
+
+#[tokio::test]
 async fn an_engine_refresh_puts_the_user_rules_back_in_front_and_only_when_it_refreshed() {
     let dir = TempDir::new().unwrap();
     let engine = FakeEngine::default();

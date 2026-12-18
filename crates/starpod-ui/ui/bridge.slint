@@ -361,7 +361,8 @@ export global Bridge {
     in-out property <bool> editor-open: false;
     in property <string> editor-id;
     in property <string> editor-title;
-    in property <string> editor-text;
+    // The editable draft, replaced together with editor-id on every open.
+    in-out property <string> editor-text;
     // a pasted profile (its own text) rather than a fetched one (stored JSON)
     in property <bool> editor-local;
     in property <string> editor-error;

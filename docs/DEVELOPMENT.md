@@ -72,7 +72,7 @@ Other operations: node selection is `PUT /proxies/{group}` on a running engine a
 ### 1.5 Engine supervision
 
 - The engine is a child process, started with `tokio::process::Command`. Its stdout and stderr are drained into a bounded, redacted log buffer.
-- Stop sends `SIGTERM` on Unix and `CTRL_BREAK_EVENT` on Windows, to a process group created for the child. It waits 10 seconds, then kills the child.
+- Stop sends `SIGTERM` on Unix and `CTRL_C_EVENT` through the child's console on Windows. It waits 10 seconds, then kills the child.
 - The controller binds to loopback. The secret is passed on the command line (`--secret`); the engine has no other way to receive it. On Unix, other users on the same machine can read it from the process table. This is an engine interface limit, recorded in ARCHITECTURE section 4.2.
 - A panic hook in `starpod-app/src/main.rs` stops the engine before the process exits.
 - Engine downloads are verified against the release's `.sha256` file. See `starpod-engine/src/download.rs`.
@@ -82,7 +82,7 @@ Other operations: node selection is `PUT /proxies/{group}` on a running engine a
 - `starpod-app/src/instance.rs` keeps one primary instance. The primary binds `127.0.0.1` on a random port and writes `<data dir>/instance.json` with `{"port", "token"}` (the token is 32 random hex digits). It is written through a temporary file and removed on a clean exit.
 - A later launch reads that file and connects within 500 ms. If it connects, it sends `token\nCOMMAND\n`, where the command is `SHOW` or a deep link, and exits 0. If it cannot connect, the file is stale and that launch becomes the primary. The listener drops messages with the wrong token or over 8 KiB.
 - Links are parsed in `starpod-app/src/deeplink.rs`. The confirmation dialog is driven from `ui/runtime.rs` and `ui/callbacks.rs`, and it is declared at the end of `starpod-ui/ui/app.slint`.
-- `starpod-app/src/scheme.rs` registers only the `starpod` scheme, at every start. On Windows it writes `HKCU\Software\Classes\starpod`. On Linux it writes `starpod.desktop` and runs `xdg-mime`. Both are idempotent, and failures are only logged. macOS needs an app bundle with an Info.plist entry, which this build does not produce, so nothing is registered there.
+- `starpod-app/src/scheme.rs` registers only the `starpod` scheme, at every start. On Windows it writes `HKCU\Software\Classes\starpod`. On Linux it writes `starpod.desktop` and runs `xdg-mime`. Both are idempotent, and failures are only logged. The macOS bundle's `packaging/macos/Info.plist` does not declare the URL scheme.
 - To test the single instance by hand, start Starpod, then run `starpod.exe "starpod://install-config?url=https%3A%2F%2Fexample.com%2Fsub"` from a second terminal. The first window should come to the front with the dialog.
 
 ### 1.7 System proxy and crash recovery
@@ -226,10 +226,10 @@ If the engine is not installed, the test prints `skipped: the meow engine is not
 
 ### 3.4 What the tests do not cover
 
-- The privileged TUN path. CI runners are not elevated, and the elevation helper is not implemented (section 5).
+- The privileged TUN path. CI does not request elevation (section 5).
 - The Slint window, tray and screens. Nothing renders or clicks the UI in CI.
 - Real subscription providers. Tests use fixtures in the Clash/Mihomo shape.
-- Real meow behavior beyond the one ignored test.
+- End-to-end traffic through real providers. The Linux lifecycle smoke test uses synthetic rules, not live subscriptions.
 
 ## 4. Formatting, linting and CI
 
@@ -240,31 +240,34 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 Clippy runs with warnings as errors on all targets, including tests.
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`:
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main` and `dev`:
 
-- **Matrix:** `ubuntu-latest`, `windows-latest`, `macos-14` (Apple Silicon). `fail-fast` is off, so one platform's failure does not cancel the others.
+- **Matrix:** Blacksmith Ubuntu 24.04, Windows 2025 and macOS 15 (Apple Silicon). `fail-fast` is off, so one platform's failure does not cancel the others.
 - **Linux only:** the apt packages from section 2.1, and `cargo fmt --all --check`.
 - **Every platform:** the Rust toolchain 1.92.0 with `rustfmt` and `clippy` (`dtolnay/rust-toolchain`), the `Swatinem/rust-cache` cache, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
 
-CI does not run the ignored real-engine test, does not build a release, and does not check the UI visually. Release builds have their own workflow (section 4.1).
+Linux CI also runs `bash tools/smoke-meow.sh`. It downloads the pinned Linux x86_64 meow v0.29.0 archive, checks its SHA-256 against the script, then runs `real_meow_lifecycle` in an isolated directory. It must start, reload and stop the engine; a missing binary or zero matching tests fails the step. The installed-engine fixture in section 3.3 remains opt-in. CI does not check the UI visually. Release builds have their own workflow (section 4.1).
 
 ### 4.1 Release builds
 
-`.github/workflows/build.yml` builds the `starpod` binary in release mode for three targets:
+`.github/workflows/build.yml` builds an Android APK and three desktop releases:
 
 | Artifact | Runner | Target |
 |---|---|---|
-| `starpod-windows-x86_64-portable.zip`, `-setup.exe` | `windows-latest` | `x86_64-pc-windows-msvc` |
-| `starpod-linux-x86_64-portable.tar.gz`, `-setup.deb` | `ubuntu-22.04` | `x86_64-unknown-linux-gnu` |
-| `starpod-macos-aarch64-portable.tar.gz`, `-setup.dmg` | `macos-14` | `aarch64-apple-darwin` |
+| `starpod-windows-x86_64-portable.zip`, `-setup.exe` | `blacksmith-4vcpu-windows-2025` | `x86_64-pc-windows-msvc` |
+| `starpod-linux-x86_64-portable.tar.gz`, `-setup.deb` | `blacksmith-4vcpu-ubuntu-2204` | `x86_64-unknown-linux-gnu` |
+| `starpod-macos-aarch64-portable.tar.gz`, `-setup.dmg` | `blacksmith-6vcpu-macos-15` | `aarch64-apple-darwin` |
+| `starpod-android.apk` | `blacksmith-4vcpu-ubuntu-2404` | `arm64-v8a`, `x86_64` |
 
-Each archive holds one folder named after the artifact. The folder contains the binary (`starpod.exe` on Windows), `README.md`, and any license file present in the repository (`LICENSE*`, and `crates/starpod-app/assets/TWEMOJI-LICENSE.txt` once it is committed). Each job also builds an installer from `packaging/`: an Inno Setup per-user installer on Windows (`packaging/windows/starpod.iss`), a `.deb` built with `dpkg-deb` on Linux (`packaging/linux/starpod.desktop`), and an unsigned `Starpod.app` in a `.dmg` on macOS (`packaging/macos/Info.plist`). The updater only ever downloads the portable archive. Each file has a `.sha256` file next to it, produced with `sha256sum` (or `shasum -a 256` on macOS).
+Each archive holds one folder named after the artifact. The folder contains the binary (`starpod.exe` on Windows), `README.md`, and any license file present in the repository (`LICENSE*`, and `crates/starpod-app/assets/TWEMOJI-LICENSE.txt`). Each job also builds an installer from `packaging/`: an Inno Setup per-user installer on Windows (`packaging/windows/starpod.iss`), a `.deb` built with `dpkg-deb` on Linux (`packaging/linux/starpod.desktop`), and an ad-hoc signed `Starpod.app` in a `.dmg` on macOS (`packaging/macos/Info.plist`). The desktop updater uses the portable archive, while Android uses the APK. Each file has a `.sha256` file next to it, produced with `sha256sum` (or `shasum -a 256` on macOS).
 
-- **When it runs:** pushes to `main`, pull requests, tags matching `v*`, and manual runs (`workflow_dispatch`). Every run uploads its archives and checksums as workflow artifacts, kept for 14 days.
+- **When it runs:** pushes to `main` and `dev`, pull requests, tags matching `v*`, and manual runs (`workflow_dispatch`). Every run uploads its archives and checksums as workflow artifacts, kept for 14 days.
 - **How it builds:** `cargo build --release --locked -p starpod-app --target <triple>` with Rust 1.92.0. `--locked` fails the build if `Cargo.lock` is out of date. The Linux packages from section 2.1 are installed on the Linux job. The build job does not run tests, clippy or fmt; `ci.yml` does that.
 - **Why Ubuntu 22.04:** the Linux binary links against the glibc of the build machine, so the older image produces a binary that runs on more distributions.
 - **Concurrency:** a newer run on the same branch or pull request cancels the older one. Tag runs are never canceled.
 - **Permissions:** the workflow defaults to `contents: read`. Only the release job has `contents: write`.
+
+**Android release signing.** Non-tag CI builds use a debug key. Before pushing a `v*` tag, configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`. Set the repository variable `ANDROID_CERT_SHA256` to the trusted release certificate's SHA-256 fingerprint (64 hex digits, no colons; not the APK file hash). Obtain it from a known-good release with `apksigner verify --print-certs`. Missing credentials or a mismatched signer block publication. `tools/build-android.sh` bundles the latest stable meow by default; `STARPOD_ENGINE_VERSION` overrides it.
 
 **Cutting a release**
 
@@ -276,10 +279,10 @@ Each archive holds one folder named after the artifact. The folder contains the 
    git push origin v0.2.0
    ```
 
-3. The tag run builds the three archives. The release job checks every `.sha256` file, then creates a GitHub Release for the tag with the archives, the checksums and generated release notes. The release is published, not left as a draft. A tag containing a hyphen, such as `v0.2.0-rc1`, is marked as a pre-release.
+3. The tag run builds the desktop archives, installers and signed APK. The release job checks every `.sha256` file, then publishes all artifacts with checksums and generated release notes. The release is published, not left as a draft. A tag containing a hyphen, such as `v0.2.0-rc1`, is marked as a pre-release.
 4. Open the release page and download one archive to confirm it contains the expected files.
 
-**Limits of these builds.** The binaries are unsigned: Windows SmartScreen and macOS Gatekeeper will warn on first launch, and the macOS binary is not notarized. There is no installer and no `.app` bundle. The project has not yet run these binaries on real Windows, Linux or macOS machines, so a release is a build product, not a tested one.
+**Limits of these builds.** The Windows binary is unsigned. The macOS bundle lacks a Developer ID signature and notarization. SmartScreen and Gatekeeper may warn on first launch. Packaging does not test installation or upgrades.
 
 ## 5. Known limitations and remaining work
 
@@ -297,7 +300,7 @@ Each archive holds one folder named after the artifact. The folder contains the 
 
 **Tray on Linux.** Requires a StatusNotifierItem host. Tray availability is judged from creation errors only; a desktop without a host may report success and show nothing.
 
-**Installers, signing.** Autostart is implemented (section 1.7). Installers are not. Release archives come from `build.yml` (section 4.1) and are unsigned. `docker compose run --rm windows` produces an unsigned `dist/starpod.exe` (x86_64-pc-windows-gnu). The engine download is checked against the release's SHA-256 file only (ARCHITECTURE R3).
+**Installers, signing.** See section 4.1 for release packages and signing requirements. `docker compose run --rm windows` produces an unsigned `dist/starpod.exe` (x86_64-pc-windows-gnu). The engine download is checked against the release's SHA-256 file only (ARCHITECTURE R3).
 
 **Secret fallback.** On a machine with no platform store, subscription addresses and headers are kept in `secrets.json` without encryption (owner-only file permissions).
 
@@ -306,4 +309,4 @@ Each archive holds one folder named after the artifact. The folder contains the 
 - `crates/starpod-store/src/paths.rs` documents the Windows cache as `%LOCALAPPDATA%\Starpod\cache`; the code gives `%LOCALAPPDATA%\Starpod\subscriptions`.
 - On macOS the config and data directories are the same folder (`dirs` maps both to `~/Library/Application Support/Starpod`); the "never overwrite" guarantee rests on separate files.
 
-**Verification gaps.** No automated visual check of the UI, no privileged test, no test of macOS/Linux release artifacts, and the real-engine test is opt-in.
+**Verification gaps.** No automated visual check of the UI, no privileged test, no test of macOS/Linux release artifacts, and no real-engine lifecycle smoke test on Windows or macOS.

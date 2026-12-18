@@ -49,8 +49,6 @@ export component ProfilesPage inherits Rectangle {
     // 0 = from a link, 1 = pasted configuration
     private property <int> source-index: 0;
     private property <string> draft-config: "";
-    // the editor's working copy of Bridge.editor-text
-    private property <string> editor-draft: Bridge.editor-text;
 
     // --- remove confirmation --------------------------------------------------
     private property <string> remove-id: "";
@@ -317,7 +315,7 @@ export component ProfilesPage inherits Rectangle {
                         }
 
                         ConfigText {
-                            text <=> root.editor-draft;
+                            text <=> Bridge.editor-text;
                             area-height: 360px;
                         }
 
@@ -350,7 +348,7 @@ export component ProfilesPage inherits Rectangle {
                                 horizontal-stretch: 0;
                                 busy: Bridge.busy;
                                 clicked => {
-                                    Bridge.save-profile-source(Bridge.editor-id, root.editor-draft);
+                                    Bridge.save-profile-source(Bridge.editor-id, Bridge.editor-text);
                                 }
                             }
                         }

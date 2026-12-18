@@ -17,12 +17,12 @@
 
 Starpod fetches your proxy subscriptions, merges them with your own servers and rules, checks the result with the engine, and runs the engine as a supervised child process. You choose a server, connect, and it stays out of the way.
 
-The engine is [meow-rs](https://github.com/meow-rs/meow-rs) v0.29.0. On the desktop it is downloaded from its release page the first time you install it, and checked against the release's checksum. On Android it is packed inside the APK. The interface is built with [Slint](https://slint.dev) and follows the visual identity of [foxgirls.org](https://foxgirls.org).
+Desktop installs use the newest [meow-rs](https://github.com/meow-rs/meow-rs) release on the selected channel and verify the release checksum. If the release list is unavailable, the first install tries v0.29.0. The Android build bundles the latest stable engine by default; set `STARPOD_ENGINE_VERSION` to pin it. The interface is built with [Slint](https://slint.dev) and follows the visual identity of [foxgirls.org](https://foxgirls.org).
 
 ## Features
 
-- **Subscriptions by URL**, with an optional `Authorization` header. Addresses and headers are kept in the OS secret store, not in the state files.
-- **Two modes per subscription**: app-managed (Starpod fetches, parses, caches and merges) or engine-managed (the engine fetches and refreshes).
+- **Subscriptions by URL**, with an optional `Authorization` header. Starpod uses the OS secret store where available. The fallback is an owner-only, **unencrypted** `secrets.json` file, including on Android.
+- **Profiles** from a link or pasted configuration. New links are app-managed; existing engine-managed profiles remain supported.
 - **Clash/Mihomo YAML bodies**, plain or base64-wrapped.
 - **Last-good cache**: a failed refresh keeps the previous payload and records the error.
 - **Traffic and expiry** from the `subscription-userinfo` header, for app-managed subscriptions.
@@ -39,8 +39,8 @@ Full behavior, limits and edge cases are in the [user guide](docs/USER_GUIDE.md)
 
 ## How it works
 
-1. Add a subscription. Starpod does not fetch it until you refresh, or until its interval passes.
-2. Starpod builds the running configuration from your settings and the subscriptions, using the precedence rules in the user guide.
+1. Add a subscription link. Starpod fetches it immediately. Pasted profiles are parsed locally.
+2. Starpod builds the running configuration from your settings and the active profile, using the precedence rules in the user guide.
 3. The configuration is validated by Starpod and then by the engine. Nothing is applied if either check fails.
 4. Connect starts the engine. Choose servers on Home or on Proxies; the choice is saved and survives refreshes.
 
@@ -108,7 +108,7 @@ Needs the Android SDK and NDK, a JDK 11 or newer, and `cargo-ndk`; the full list
 bash tools/build-android.sh       # writes target/android/starpod.apk
 ```
 
-Without a keystore it signs with a local debug key. CI signs with the release key when the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` secrets are set.
+Local builds without a keystore and non-release CI builds use a debug key. Release tags require the release key and a matching certificate fingerprint. See [release setup](docs/DEVELOPMENT.md#41-release-builds).
 
 ## Workspace
 

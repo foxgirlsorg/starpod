@@ -1375,3 +1375,18 @@ msgstr ""
 
 msgid "Later"
 msgstr ""
+
+msgid "Ports, LAN access and IPv6"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Stops the engine and starts it again. Open connections are closed."
+msgstr ""
+
+msgid "Restart engine"
+msgstr ""
+
+msgid "More"
+msgstr ""

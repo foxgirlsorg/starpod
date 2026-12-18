@@ -2767,7 +2767,7 @@ impl AppService {
             self.stop_engine().await?;
             self.log("stopped the proxy: no subscription has servers any more");
         }
-        self.apply_if_running(&composed).await?;
+        self.apply_if_running(&composed, &state).await?;
         let result = self.persist_and_adopt(state, meta, caches, &composed);
         self.sync_system_proxy().await;
         if stop_proxy {
@@ -2821,7 +2821,11 @@ impl AppService {
     }
 
     /// Validate and reload the candidate, if and only if the engine runs.
-    async fn apply_if_running(&mut self, composed: &Composed) -> Result<(), AppError> {
+    async fn apply_if_running(
+        &mut self,
+        composed: &Composed,
+        state: &UserState,
+    ) -> Result<(), AppError> {
         // A change the engine's configuration does not see (the theme, the
         // background, the accent color) leaves the engine alone.
         if self.running_config.as_ref() == Some(&composed.config) {
@@ -2845,8 +2849,9 @@ impl AppService {
         self.running_config = Some(composed.config.clone());
         // The engine applies its managed subscriptions again on a reload,
         // which puts their rules ahead of the user's (ARCHITECTURE §4.6).
-        if !self.engine_managed_names().is_empty() {
-            self.reassert_rule_order().await;
+        // self.state and self.meta still describe the previous configuration.
+        if !composed.config.subscriptions.is_empty() {
+            self.reassert_rule_order(Self::user_rule_lines(state)).await;
         }
         self.assert_default_selection(composed.default_selection.as_ref())
             .await;
@@ -2901,7 +2906,8 @@ impl AppService {
         if !self.refresh_watch.observe(&listed, &managed) {
             return;
         }
-        self.reassert_rule_order().await;
+        self.reassert_rule_order(Self::user_rule_lines(&self.state))
+            .await;
         self.check_shadowing(&managed).await;
         self.publish();
     }
@@ -2909,7 +2915,7 @@ impl AppService {
     /// The labels of the engine-managed subscriptions. The engine names each
     /// one by its label, which is how they are matched.
     fn engine_managed_names(&self) -> Vec<String> {
-        self.meta
+        only_active(&self.state, &self.meta)
             .subscriptions
             .iter()
             .filter(|subscription| subscription.mode == SubscriptionMode::EngineManaged)
@@ -2919,8 +2925,7 @@ impl AppService {
 
     /// Put the user's rules first, in the user's order, and `MATCH` last.
     /// The engine is given a new list only when the order differs.
-    async fn reassert_rule_order(&mut self) {
-        let user = self.user_rule_lines();
+    async fn reassert_rule_order(&mut self, user: Vec<String>) {
         let live = match self.engine.rules().await {
             Ok(live) => live,
             Err(error) => {
@@ -2956,8 +2961,8 @@ impl AppService {
     /// build uses. Like the build, it stops at the first `MATCH` the user
     /// wrote, and it leaves out the app's own `MATCH` tail, which the engine
     /// order check keeps last.
-    fn user_rule_lines(&self) -> Vec<String> {
-        let mut rules: Vec<&StoredRule> = self.state.rules.iter().collect();
+    fn user_rule_lines(state: &UserState) -> Vec<String> {
+        let mut rules: Vec<&StoredRule> = state.rules.iter().collect();
         rules.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
         rules
             .into_iter()
@@ -3166,11 +3171,11 @@ impl AppService {
         caches: &SubscriptionCacheSet,
     ) -> Result<Composed, AppError> {
         let mut engine_urls = BTreeMap::new();
-        for subscription in meta
-            .subscriptions
-            .iter()
-            .filter(|subscription| subscription.mode == SubscriptionMode::EngineManaged)
-        {
+        let active = active_subscription_id(state, meta);
+        for subscription in meta.subscriptions.iter().filter(|subscription| {
+            Some(subscription.id.as_str()) == active
+                && subscription.mode == SubscriptionMode::EngineManaged
+        }) {
             let url = self.read_secret(&subscription_url_key(&subscription.id))?;
             engine_urls.insert(subscription.id.clone(), url);
         }

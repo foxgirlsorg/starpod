@@ -8,10 +8,10 @@ Screen and button names may change before the first release. The behavior descri
 
 Starpod does not bundle the proxy engine. It downloads the engine the first time you install it, from the Settings or Dashboard screen.
 
-- **Source.** `https://github.com/meow-rs/meow-rs/releases/download/v0.29.0/` and the matching `.sha256` file from the same release. The asset is chosen for your platform: `x86_64-pc-windows-msvc` (zip), `aarch64-apple-darwin` (tar.gz), `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu` (tar.gz).
+- **Source.** The latest [meow-rs release](https://github.com/meow-rs/meow-rs/releases) on your selected channel and its matching `.sha256` file. If the release list cannot be read, the first install tries v0.29.0. The asset is chosen for your platform: `x86_64-pc-windows-msvc` (zip), `aarch64-apple-darwin` (tar.gz), `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu` (tar.gz).
 - **Check.** The app computes the SHA-256 of the downloaded archive and compares it with the hash in the `.sha256` file from the same release. A mismatch deletes the download and installs nothing.
 - **What this does not check.** The release is not signed, and the app does not verify a signature. The check catches corruption and a mismatched download. It does not catch a compromised release, because the attacker could publish a matching hash too.
-- **Where it goes.** `<data folder>/engine/0.29.0/`, where the data folder is the one in section 9 (on Windows, `%LOCALAPPDATA%\Starpod\engine\0.29.0\`). On Windows the archive's `wintun.dll` is copied next to the engine. An engine installed by an earlier build under a lowercase `starpod` folder is not found; install it again.
+- **Where it goes.** The folder name is a fixed installation slot, not the installed version: `<data folder>/engine/0.29.0/`, where the data folder is the one in section 9 (on Windows, `%LOCALAPPDATA%\Starpod\engine\0.29.0\`). On Windows the archive's `wintun.dll` is copied next to the engine. An engine installed by an earlier build under a lowercase `starpod` folder is not found; install it again.
 
 The engine runs as your user. It is never installed system-wide.
 
@@ -22,11 +22,12 @@ A subscription is a URL your provider gives you. Add one with:
 - **Name.** Up to 80 characters. Nodes from this subscription are shown as `<name> / <node name>`, so two providers cannot collide by name.
 - **Address.** An `http://` or `https://` address with a host. Include your token in the address if the provider uses one.
 - **Authorization header** (optional). The value of an `Authorization` header the provider requires. Leave it empty if the URL alone works.
-- **Mode.** App-managed or engine-managed (section 2.1). Choose app-managed unless you have a reason not to.
 
-The app stores the address and the header in the secret store (section 8). The state files keep only a reference to them.
+New links are app-managed. There is no mode selector. You can also paste a configuration instead of providing a link; Starpod reads pasted profiles locally.
 
-Adding a subscription does not fetch it. Use Refresh on the subscription, or wait for the automatic refresh. App-managed subscriptions refresh automatically when their interval has passed. The default interval is 60 minutes.
+The app stores the address and the header in the secret store or its unencrypted fallback (section 10). The state files keep only a reference to them.
+
+Adding a link fetches it immediately. Use Refresh to retry or update it manually. Automatic refresh defaults to 60 minutes unless the provider supplies an interval or you override it in Settings.
 
 ### 2.1 App-managed and engine-managed
 
@@ -38,10 +39,10 @@ Adding a subscription does not fetch it. Use Refresh on the subscription, or wai
 | Traffic quota and expiry | Shown, if the provider sends the `subscription-userinfo` header | Not shown. The engine discards that header. The app never displays a number it does not have |
 | Node count | Shown | Not known to the app, shown as zero |
 | `Authorization` header | Sent with each fetch | Not sent. The app keeps the value, but the engine's subscription entry has no field for it, so the header does not reach the fetch |
-| Rule order | Subscription rules come after your rules, before the `MATCH` tail | The engine's own order. The app does not re-check it after a refresh |
-| Name collisions with your nodes | Namespaced as `<name> / <node>`, and your settings take precedence | Not prevented. The engine can replace a node of yours with the same name, and the app does not detect this yet |
+| Rule order | Subscription rules come after your rules, before the `MATCH` tail | Starpod checks for engine refreshes every 30 seconds and tries to restore your rules to the front |
+| Name collisions with your nodes | Namespaced as `<name> / <node>`, and your settings take precedence | Starpod warns if a live node with the same name reports a different server or port |
 
-Use app-managed unless the provider's payload is one the app cannot parse, or you need the engine to fetch it for a reason specific to your setup.
+The engine-managed column describes existing profiles saved in that mode. Only the active profile contributes to the running configuration.
 
 If a refresh of an app-managed subscription fails, the app keeps the last payload that worked, shows the error on the subscription, and keeps the proxy running on the previous configuration. The subscription's "last updated" time does not change on failure, so you can see how old the working data is.
 
@@ -51,7 +52,7 @@ Removing a subscription deletes its cached payload and its stored address and he
 
 ### 2.3 Connecting needs a subscription with servers
 
-The proxy starts only when at least one subscription supplies servers. Without one, the generated configuration has no servers and every connection would go direct, so the app refuses to connect. A subscription counts this way:
+The proxy starts only when the active profile supplies servers. Without one, the generated configuration has no servers and every connection would go direct, so the app refuses to connect. A subscription counts this way:
 
 - **Engine-managed:** it counts. The engine holds its servers.
 - **App-managed:** it counts once a refresh has succeeded and the payload has at least one server. A subscription that has never fetched successfully does not count.
@@ -322,7 +323,7 @@ For example, on Windows: `start starpod://install-config?url=https%3A%2F%2Fexamp
 - If a subscription with the same address already exists, Add fetches it again instead of adding a copy.
 - If the link is wrong, the window shows a banner that says why, and nothing is added.
 - Only one Starpod runs at a time. A second launch, including one from a link, hands its request to the running app and exits.
-- On Windows and Linux, Starpod registers the `starpod://` scheme for your user each time it starts. On Linux this writes `starpod.desktop` under `~/.local/share/applications` and makes it the handler for `starpod://`. macOS needs an app bundle to register a scheme, so links do not open Starpod there yet.
+- On Windows and Linux, Starpod registers the `starpod://` scheme for your user each time it starts. On Linux this writes `starpod.desktop` under `~/.local/share/applications` and makes it the handler for `starpod://`. The macOS app bundle does not register a URL scheme, so links do not open Starpod there yet.
 
 ## 9. Where your data is
 

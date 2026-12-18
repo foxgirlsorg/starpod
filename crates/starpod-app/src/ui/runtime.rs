@@ -1108,6 +1108,31 @@ mod tests {
     use super::*;
     use crate::{SubscriptionStatus, SubscriptionView};
 
+    #[test]
+    fn cancelling_an_edit_does_not_carry_the_draft_to_another_profile() {
+        use slint::platform::{Platform, WindowAdapter, software_renderer::MinimalSoftwareWindow};
+
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(
+                &self,
+            ) -> Result<std::rc::Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(Default::default()))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let mut ui = UiState::new(AppWindow::new().unwrap(), None);
+        ui.open_profile_editor("a", "A", "first", true);
+        let window = ui.window.clone_strong();
+        let bridge = window.global::<Bridge>();
+        bridge.set_editor_text("unsaved".into());
+        bridge.set_editor_open(false);
+        ui.open_profile_editor("b", "B", "second", false);
+        assert!(bridge.get_editor_open());
+        assert_eq!(bridge.get_editor_id(), "b");
+        assert_eq!(bridge.get_editor_text(), "second");
+    }
+
     fn subscription(id: &str, mode: SubscriptionMode, last: Option<&str>) -> SubscriptionView {
         SubscriptionView {
             active: true,

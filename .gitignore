@@ -17,5 +17,7 @@ Thumbs.db
 # UI screenshots written by tools/ui-shot.sh
 /shots/
 
-# Logs from local runs
+# Logs and runtime databases from local runs
 *.log
+/meow/logbook/
+/meow/traffic/

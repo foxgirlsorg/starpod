@@ -1370,14 +1370,14 @@ msgstr "Сделано foxgirls.org. Исходный код, релизы и з
 msgid "Ports, LAN access and IPv6"
 msgstr "Порты, доступ из сети и IPv6"
 
-msgid "Up {}"
-msgstr "Работает {}"
-
 msgid "Restart"
 msgstr "Перезапуск"
 
 msgid "Stops the engine and starts it again. Open connections are closed."
 msgstr "Останавливает движок и запускает его снова. Открытые соединения закрываются."
+
+msgid "More"
+msgstr "Ещё"
 
 msgid "Restart engine"
 msgstr "Перезапустить движок"

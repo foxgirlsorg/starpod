@@ -56,3 +56,7 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+      - name: Start, reload and stop pinned meow
+        if: runner.os == 'Linux'
+        run: bash tools/smoke-meow.sh

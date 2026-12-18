@@ -150,7 +150,7 @@ export component LogsPage inherits Rectangle {
                     title: @tr("Logs");
                     description: @tr("What Starpod and the engine are doing.");
 
-                    IconButton {
+                    if (!Bridge.mobile) : IconButton {
                         variant: ButtonVariant.outline;
                         size: ButtonSize.md;
                         icon: @image-url("../assets/icons/copy.svg");

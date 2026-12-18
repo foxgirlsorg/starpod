@@ -255,8 +255,7 @@ jobs:
           retention-days: 14
 
   # The Android APK (crates/starpod-android, packed by tools/build-android.sh)
-  # for arm64 phones and x86_64 emulators. Signed with the release key when the
-  # ANDROID_KEYSTORE_BASE64 secret is set, otherwise with a throwaway debug key.
+  # for arm64 phones and x86_64 emulators. Only release tags use the release key.
   android:
     name: Build (Android)
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -292,22 +291,39 @@ jobs:
         env:
           STARPOD_ABIS: arm64-v8a x86_64
           STARPOD_APK: starpod-android.apk
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEYSTORE_BASE64: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASS: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEY_ALIAS || '' }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
           # The build script asks GitHub for the newest engine release.
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
-            export STARPOD_KEYSTORE="$PWD/release.keystore"
+          if [[ "$RELEASE_TAG" == true ]]; then
+            : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+            : "${KEYSTORE_PASS:?Missing ANDROID_KEYSTORE_PASSWORD}"
+            : "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+            [[ "$CERT_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || {
+              echo '::error::Set ANDROID_CERT_SHA256 to the 64-digit release certificate SHA-256'
+              exit 1
+            }
+            STARPOD_KEYSTORE=$(mktemp)
+            export STARPOD_KEYSTORE
+            trap 'rm -f "$STARPOD_KEYSTORE"' EXIT
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$STARPOD_KEYSTORE"
             export STARPOD_KEYSTORE_PASS="$KEYSTORE_PASS"
             export STARPOD_KEY_ALIAS="$KEY_ALIAS"
-          else
-            echo "::warning::No release keystore secret; the APK is signed with a debug key."
           fi
           bash tools/build-android.sh
+          if [[ "$RELEASE_TAG" == true ]]; then
+            actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$STARPOD_APK" |
+              awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')
+            [[ "${actual,,}" == "${CERT_SHA256,,}" ]] || {
+              echo '::error::APK signer does not match the release certificate'
+              exit 1
+            }
+          fi
           sha256sum starpod-android.apk > starpod-android.apk.sha256
           cat starpod-android.apk.sha256
 

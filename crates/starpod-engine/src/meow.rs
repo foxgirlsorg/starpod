@@ -720,6 +720,34 @@ mod tests {
         }
     }
 
+    /// Run by tools/smoke-meow.sh in an isolated working directory.
+    #[tokio::test]
+    #[ignore = "requires the pinned meow release"]
+    async fn real_meow_lifecycle() {
+        let binary = std::env::var_os("STARPOD_SMOKE_MEOW").expect("missing smoke-test engine");
+        let dir = tempfile::tempdir().unwrap();
+        let engine = MeowEngine::new(binary.into(), dir.path().join("live.yaml"))
+            .with_controller_dir(dir.path().join("controllers"));
+        let mut cfg = config();
+        cfg.mixed_port = Some(
+            std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port(),
+        );
+        cfg.rules = vec!["MATCH,DIRECT".into()];
+        let handle = engine.start(&cfg).await.unwrap();
+        cfg.rules = vec!["MATCH,REJECT".into()];
+        let reload = engine.reload(&cfg).await;
+        let running = engine.status().await;
+        engine.stop().await.unwrap();
+        reload.unwrap();
+        assert!(running.unwrap().phase.is_running());
+        assert!(handle.exited.borrow().is_some());
+        assert_eq!(engine.status().await.unwrap().phase, EnginePhase::Stopped);
+    }
+
     #[test]
     fn a_fresh_engine_is_stopped() {
         let engine = MeowEngine::new(
